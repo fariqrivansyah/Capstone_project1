@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Prediksi Risiko Penyakit Jantung</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+
+<div class="container mt-5">
+    <div class="card shadow p-4">
+        <h3 class="text-center mb-4">Prediksi Risiko Penyakit Jantung</h3>
+
+        <form method="POST">
+            <div class="row">
+                {% for f in features %}
+                <div class="col-md-4 mb-3">
+                    <label class="form-label">{{ f.label }}</label>
+
+                    {% if f.type == 'binary' %}
+                    <select class="form-select" name="{{ f.name }}" required>
+                        <option value="0">Tidak</option>
+                        <option value="1">Ya</option>
+                    </select>
+
+                    {% elif f.type == 'sex' %}
+                    <select class="form-select" name="{{ f.name }}" required>
+                        <option value="0">Perempuan</option>
+                        <option value="1">Laki-laki</option>
+                    </select>
+
+                    {% else %}
+                    <input type="number" step="any" class="form-control" name="{{ f.name }}" required>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+
+            <button class="btn btn-danger w-100">Prediksi Risiko</button>
+        </form>
+
+        {% if result %}
+        <hr>
+        <h5>Hasil Prediksi</h5>
+
+        <div class="alert alert-info">
+            <strong>Logistic Regression:</strong><br>
+            Risiko: {{ result.lr_prob }}% <br>
+            Status: <strong>{{ result.lr_label }}</strong>
+        </div>
+
+        <div class="alert alert-warning">
+            <strong>XGBoost:</strong><br>
+            Risiko: {{ result.xgb_prob }}% <br>
+            Status: <strong>{{ result.xgb_label }}</strong>
+        </div>
+
+        <p class="text-muted">
+            *Threshold medis = 0.35 (prioritas mendeteksi pasien berisiko)
+        </p>
+        {% endif %}
+    </div>
+</div>
+
+</body>
+</html>
