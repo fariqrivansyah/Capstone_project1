@@ -1,70 +1,104 @@
-from flask import Flask, render_template, request
+import streamlit as st
+import pandas as pd
+import pickle
 import numpy as np
-import joblib
 
-app = Flask(__name__)
+# ===============================
+# LOAD MODEL & ARTIFACT
+# ===============================
+model = pickle.load(open("model_rf.pkl", "rb"))
+scaler = pickle.load(open("scaler.pkl", "rb"))
+MODEL_FEATURES = pickle.load(open("model_features.pkl", "rb"))
 
-# Load model & scaler
-lr_model = joblib.load('logistic_regression_model.pkl')
-xgb_model = joblib.load('xgboost_model.pkl')
-scaler = joblib.load('scaler.pkl')
+st.set_page_config(
+    page_title="Aplikasi Credit Scoring",
+    page_icon="💳",
+    layout="centered"
+)
 
-THRESHOLD = 0.35  # threshold medis (prioritas recall)
+st.title("💳 Prediksi Risiko Kredit Nasabah")
+st.write(
+    "Aplikasi ini memprediksi **Risiko Kredit** menggunakan "
+    "**Random Forest Classifier** berdasarkan data pemohon."
+)
 
-# Metadata fitur (label Indonesia + opsi dropdown)
-features = [
-    {"name": "HighBP", "label": "Tekanan Darah Tinggi", "type": "binary"},
-    {"name": "HighChol", "label": "Kolesterol Tinggi", "type": "binary"},
-    {"name": "CholCheck", "label": "Pernah Cek Kolesterol", "type": "binary"},
-    {"name": "BMI", "label": "BMI", "type": "number"},
-    {"name": "Smoker", "label": "Perokok", "type": "binary"},
-    {"name": "Stroke", "label": "Pernah Stroke", "type": "binary"},
-    {"name": "Diabetes", "label": "Diabetes", "type": "binary"},
-    {"name": "PhysActivity", "label": "Aktivitas Fisik", "type": "binary"},
-    {"name": "Fruits", "label": "Konsumsi Buah", "type": "binary"},
-    {"name": "Veggies", "label": "Konsumsi Sayur", "type": "binary"},
-    {"name": "HvyAlcoholConsump", "label": "Alkohol Berlebihan", "type": "binary"},
-    {"name": "AnyHealthcare", "label": "Punya Akses Kesehatan", "type": "binary"},
-    {"name": "NoDocbcCost", "label": "Tidak ke Dokter karena Biaya", "type": "binary"},
-    {"name": "GenHlth", "label": "Kesehatan Umum (1–5)", "type": "number"},
-    {"name": "MentHlth", "label": "Hari Mental Tidak Sehat (0–30)", "type": "number"},
-    {"name": "PhysHlth", "label": "Hari Fisik Tidak Sehat (0–30)", "type": "number"},
-    {"name": "DiffWalk", "label": "Kesulitan Berjalan", "type": "binary"},
-    {"name": "Sex", "label": "Jenis Kelamin", "type": "sex"},
-    {"name": "Age", "label": "Kelompok Usia (1–13)", "type": "number"},
-    {"name": "Education", "label": "Pendidikan (1–6)", "type": "number"},
-    {"name": "Income", "label": "Pendapatan (1–8)", "type": "number"}
-]
+# ===============================
+# INPUT USER
+# ===============================
+st.header("📥 Input Data Nasabah")
 
-@app.route('/', methods=['GET', 'POST'])
-def index():
-    result = None
+age = st.slider("Umur", 18, 75, 30)
+sex = st.selectbox("Jenis Kelamin", ["male", "female"])
+job = st.selectbox("Jenis Pekerjaan (Job)", [0, 1, 2, 3])
+housing = st.selectbox("Status Rumah", ["own", "rent", "free"])
+saving = st.selectbox(
+    "Saving Accounts",
+    ["little", "moderate", "quite rich", "rich", "unknown"]
+)
+checking = st.selectbox(
+    "Checking Account",
+    ["little", "moderate", "rich", "unknown"]
+)
+credit_amount = st.number_input(
+    "Jumlah Kredit", min_value=250, max_value=20000, value=3000
+)
+duration = st.slider("Durasi Kredit (bulan)", 4, 72, 24)
+purpose = st.selectbox(
+    "Tujuan Kredit",
+    [
+        "radio/TV", "education", "furniture/equipment", "car",
+        "business", "domestic appliances", "repairs", "vacation/others"
+    ]
+)
 
-    if request.method == 'POST':
-        input_data = []
+# ===============================
+# PREDIKSI
+# ===============================
+if st.button("🔍 Prediksi Risiko Kredit"):
+    # DataFrame input
+    input_df = pd.DataFrame([{
+        "Age": age,
+        "Sex": sex,
+        "Job": job,
+        "Housing": housing,
+        "Saving accounts": saving,
+        "Checking account": checking,
+        "Credit amount": credit_amount,
+        "Duration": duration,
+        "Purpose": purpose
+    }])
 
-        for f in features:
-            input_data.append(float(request.form[f["name"]]))
+    # One-Hot Encoding
+    input_encoded = pd.get_dummies(input_df)
 
-        X = np.array(input_data).reshape(1, -1)
+    # Samakan fitur dengan training
+    input_encoded = input_encoded.reindex(
+        columns=MODEL_FEATURES,
+        fill_value=0
+    )
 
-        # Logistic Regression
-        X_scaled = scaler.transform(X)
-        prob_lr = lr_model.predict_proba(X_scaled)[0][1]
-        pred_lr = 1 if prob_lr >= THRESHOLD else 0
+    # Scaling
+    input_scaled = scaler.transform(input_encoded)
 
-        # XGBoost
-        prob_xgb = xgb_model.predict_proba(X)[0][1]
-        pred_xgb = 1 if prob_xgb >= THRESHOLD else 0
+    # Prediksi
+    prediction = model.predict(input_scaled)[0]
+    probability = model.predict_proba(input_scaled)
 
-        result = {
-            "lr_prob": round(prob_lr * 100, 2),
-            "xgb_prob": round(prob_xgb * 100, 2),
-            "lr_label": "BERISIKO" if pred_lr == 1 else "TIDAK BERISIKO",
-            "xgb_label": "BERISIKO" if pred_xgb == 1 else "TIDAK BERISIKO"
-        }
+    prob_good = probability[0][list(model.classes_).index("good")]
+    prob_bad = probability[0][list(model.classes_).index("bad")]
 
-    return render_template("index.html", features=features, result=result)
+    # ===============================
+    # OUTPUT
+    # ===============================
+    st.subheader("📊 Hasil Prediksi")
 
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8000)
+    if prediction == "good":
+        st.success("✅ **Risiko Kredit: GOOD (Layak)**")
+    else:
+        st.error("❌ **Risiko Kredit: BAD (Tidak Layak)**")
+
+    st.write("### Probabilitas:")
+    st.write(f"- Good Credit : **{prob_good:.2%}**")
+    st.write(f"- Bad Credit  : **{prob_bad:.2%}**")
+
+    st.caption("Model: Random Forest Classifier")
